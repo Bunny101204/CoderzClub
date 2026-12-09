@@ -27,6 +27,7 @@
     "test:problem-bank:guards": "node --test scripts/problem-bank/lib/*.test.js",
     "problem-bank:verify": "node scripts/problem-bank/seed.mjs --verify-only",
     "problem-bank:seed": "node scripts/problem-bank/seed.mjs",
+    "problem-bank:preflight": "node scripts/problem-bank/preflight.mjs",
     "problem-bank:validate-judge": "node scripts/problem-bank/validate-judge.mjs",
     "problem-bank:start-staging": "node scripts/problem-bank/start-local-staging.mjs",
     "test:progress": "node --test src/progress/userProgress.test.js src/Components/bundleProgress.test.js",
