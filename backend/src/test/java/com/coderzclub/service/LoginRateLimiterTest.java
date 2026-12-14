@@ -79,20 +79,32 @@ class LoginRateLimiterTest {
     }
 
     @Test
-    void canonicalAccountCollapsesKnownAliases() {
+    void knownAliasesShareOneKeyAndCannotCollideWithUnknownSubmissions() {
         User user = new User();
-        user.setId("abc123");
-        String usernameKey = LoginRateLimiter.canonicalAccount(user, "alice");
-        String emailKey = LoginRateLimiter.canonicalAccount(user, "alice@school.edu");
+        user.setId("507f1f77bcf86cd799439011");
+        String usernameKey = LoginRateLimiter.accountRedisKey(user, "alice");
+        String emailKey = LoginRateLimiter.accountRedisKey(user, "alice@school.edu");
         assertEquals(usernameKey, emailKey);
-        assertEquals(
-            LoginRateLimiter.hashIdentity(usernameKey),
-            LoginRateLimiter.hashIdentity(LoginRateLimiter.canonicalAccount(user, "ALICE@school.edu"))
-        );
-        assertNotEquals(
-            LoginRateLimiter.hashIdentity("alice"),
-            LoginRateLimiter.hashIdentity("alice@school.edu")
-        );
+        assertEquals(usernameKey, LoginRateLimiter.accountRedisKey(user, "ALICE@school.edu"));
+        assertTrue(usernameKey.startsWith("login:rl:acct:uid:"));
+
+        String typedUid = LoginRateLimiter.accountRedisKey(null, "uid:" + user.getId());
+        String typedRawId = LoginRateLimiter.accountRedisKey(null, user.getId());
+        assertTrue(typedUid.startsWith("login:rl:acct:sub:"));
+        assertNotEquals(usernameKey, typedUid);
+        assertNotEquals(usernameKey, typedRawId);
+        assertNotEquals(typedUid, typedRawId);
+    }
+
+    @Test
+    void repeatedLocalDenialsDoNotExtendTheWindow() {
+        LoginRateLimiter limiter = new LoginRateLimiter(null, true, false, 1, 60, 100, 60, 32);
+        assertTrue(limiter.check("203.0.113.40", "locked-user").allowed());
+        String accountKey = LoginRateLimiter.accountRedisKey(null, "locked-user");
+        Long expiry = limiter.localWindowExpiry(accountKey);
+        assertFalse(limiter.check("203.0.113.40", "locked-user").allowed());
+        assertFalse(limiter.check("203.0.113.40", "locked-user").allowed());
+        assertEquals(expiry, limiter.localWindowExpiry(accountKey));
     }
 
     @Test

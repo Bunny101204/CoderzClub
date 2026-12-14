@@ -39,11 +39,13 @@ public class LoginRateLimiter {
         local ipMax = tonumber(ARGV[3])
         local ipTtl = tonumber(ARGV[4])
         local accountCount = redis.call('INCR', accountKey)
-        if accountCount == 1 then
+        -- Set a TTL only when the key has none. Never refresh a live TTL, so
+        -- repeated denials cannot slide the lockout window forward.
+        if redis.call('TTL', accountKey) < 0 then
           redis.call('EXPIRE', accountKey, accountTtl)
         end
         local ipCount = redis.call('INCR', ipKey)
-        if ipCount == 1 then
+        if redis.call('TTL', ipKey) < 0 then
           redis.call('EXPIRE', ipKey, ipTtl)
         end
         if accountCount > accountMax then
@@ -119,21 +121,26 @@ public class LoginRateLimiter {
     }
 
     /**
-     * Known accounts share one bucket across username and email. Unknown
-     * identifiers keep the submitted string so distinct misses stay distinct.
+     * Known accounts share one Redis key derived only from the account id.
+     * Unknown submissions use a different key prefix, so a caller cannot
+     * choose the known-account namespace by typing {@code uid:<id>}.
      */
-    public static String canonicalAccount(User user, String submitted) {
+    public static String accountRedisKey(User user, String submitted) {
         if (user != null && StringUtils.hasText(user.getId())) {
-            return "uid:" + user.getId().trim();
+            return "login:rl:acct:uid:" + hashIdentity(user.getId());
         }
-        return submitted == null ? "" : submitted.trim();
+        return "login:rl:acct:sub:" + hashIdentity(submitted);
     }
 
-    public Decision check(String clientIp, String usernameOrEmail) {
+    public Decision check(String clientIp, String submitted) {
+        return check(clientIp, null, submitted);
+    }
+
+    public Decision check(String clientIp, User user, String submitted) {
         if (!enabled) {
             return Decision.allow();
         }
-        String accountKey = "login:rl:acct:" + hashIdentity(usernameOrEmail);
+        String accountKey = accountRedisKey(user, submitted);
         String ipKey = "login:rl:ip:" + normalizeIp(clientIp);
 
         if (redis == null) {
@@ -191,6 +198,14 @@ public class LoginRateLimiter {
 
     int localWindowCount() {
         return localWindows.size();
+    }
+
+    /** Expiry of a process-local window, or null when that key is absent. */
+    Long localWindowExpiry(String key) {
+        synchronized (localWindows) {
+            LocalWindow window = localWindows.get(key);
+            return window == null ? null : window.expiresAtMs;
+        }
     }
 
     private boolean allowLocalLocked(String key, long now, int max, long windowMs) {

@@ -165,10 +165,7 @@ public class AuthController {
             // Resolve the account before counting so username and email share one bucket.
             Optional<User> userOpt = userService.findByUsernameOrEmail(req.getUsername());
             User user = userOpt.orElse(null);
-            LoginRateLimiter.Decision rate = loginRateLimiter.check(
-                clientIp,
-                LoginRateLimiter.canonicalAccount(user, req.getUsername())
-            );
+            LoginRateLimiter.Decision rate = loginRateLimiter.check(clientIp, user, req.getUsername());
             if (!rate.allowed()) {
                 loginAuthMetrics.rateLimited();
                 return overloadResponse(429, rate.retryAfterSeconds(),
