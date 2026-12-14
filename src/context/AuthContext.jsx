@@ -1,6 +1,7 @@
 ﻿import React, { createContext, useContext, useState, useEffect } from "react";
 import { api, logger } from "../apiClient";
 import { flushActiveDraftBoundary } from "../drafts/draftBoundary";
+import { loginWithOverloadRetry } from "../loginOverloadRetry";
 
 const missingProviderResult = {
   success: false,
@@ -87,11 +88,13 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Real login function
+  // Real login function — bounded retries only for 429/503 overload (never 401).
   const login = async (username, password) => {
     try {
       logger.info("Attempting login", username);
-      const response = await api.auth.login({ username, password });
+      const response = await loginWithOverloadRetry(
+        () => api.auth.login({ username, password })
+      );
 
       let data = response.data;
       if (data.token) {

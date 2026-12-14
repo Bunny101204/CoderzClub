@@ -26,7 +26,7 @@ public class SecurityConfig {
                 configuration.setAllowedOrigins(corsOrigins.allowed());
                 configuration.setAllowedMethods(java.util.List.of("GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "HEAD"));
                 configuration.setAllowedHeaders(java.util.List.of("*"));
-                configuration.setExposedHeaders(java.util.List.of("Authorization"));
+                configuration.setExposedHeaders(java.util.List.of("Authorization", "Retry-After"));
                 configuration.setAllowCredentials(true);
                 configuration.setMaxAge(3600L);
                 return configuration;
@@ -100,7 +100,8 @@ public class SecurityConfig {
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+        // Explicit cost 10 — login overload protection must not weaken hashing.
+        return new BCryptPasswordEncoder(10);
     }
 
     @Bean

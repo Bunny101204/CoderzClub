@@ -11,12 +11,18 @@ import com.coderzclub.model.User;
 import com.coderzclub.service.AuthEmailRateLimiter;
 import com.coderzclub.service.EmailBrandContext;
 import com.coderzclub.service.EmailService;
+import com.coderzclub.service.LoginAuthMetrics;
+import com.coderzclub.service.LoginConcurrencyGate;
+import com.coderzclub.service.LoginRateLimiter;
+import com.coderzclub.service.TrustedClientIpResolver;
 import com.coderzclub.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -45,6 +51,21 @@ public class AuthController {
 
     @Autowired
     private AuthEmailRateLimiter authEmailRateLimiter;
+
+    @Autowired
+    private LoginConcurrencyGate loginConcurrencyGate;
+
+    @Autowired
+    private LoginRateLimiter loginRateLimiter;
+
+    @Autowired
+    private LoginAuthMetrics loginAuthMetrics;
+
+    @Autowired
+    private TrustedClientIpResolver trustedClientIpResolver;
+
+    @Value("${app.login.overload.retry-after-seconds:1}")
+    private long loginOverloadRetryAfterSeconds;
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest req,
@@ -127,30 +148,74 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req) {
-        Optional<User> userOpt = userService.findByUsernameOrEmail(req.getUsername());
+    public ResponseEntity<?> login(@Valid @RequestBody LoginRequest req, HttpServletRequest request) {
+        loginAuthMetrics.attempt();
+        String clientIp = trustedClientIpResolver.resolve(request);
 
-        if (userOpt.isPresent()) {
-            User user = userOpt.get();
-            if (user.isDeleted()) {
+        // Acquire first so pure overload (503) never burns Redis account/IP budgets.
+        // Rate-limit consume happens only for attempts that enter password verification.
+        if (!loginConcurrencyGate.tryAcquire()) {
+            loginAuthMetrics.overload();
+            long retryAfter = Math.max(1L, loginOverloadRetryAfterSeconds);
+            return overloadResponse(503, retryAfter,
+                "Authentication service is busy. Please retry.", "LOGIN_OVERLOADED");
+        }
+
+        try {
+            // Resolve the account before counting so username and email share one bucket.
+            Optional<User> userOpt = userService.findByUsernameOrEmail(req.getUsername());
+            User user = userOpt.orElse(null);
+            LoginRateLimiter.Decision rate = loginRateLimiter.check(clientIp, user, req.getUsername());
+            if (!rate.allowed()) {
+                loginAuthMetrics.rateLimited();
+                return overloadResponse(429, rate.retryAfterSeconds(),
+                    "Too many login attempts. Please try again shortly.", "LOGIN_RATE_LIMITED");
+            }
+
+            if (user == null) {
+                loginAuthMetrics.failure();
                 return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
             }
+
+            if (user.isDeleted()) {
+                loginAuthMetrics.failure();
+                return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
+            }
+
+            long verifyStarted = System.nanoTime();
             boolean passwordMatch = userService.checkPassword(req.getPassword(), user.getPasswordHash());
+            loginAuthMetrics.passwordVerify(System.nanoTime() - verifyStarted);
             if (!passwordMatch) {
+                loginAuthMetrics.failure();
                 return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
             }
             if (user.isInactive()) {
-                return ResponseEntity.status(401).body(Map.of("error", "This account is inactive. Contact an administrator."));
+                loginAuthMetrics.failure();
+                return ResponseEntity.status(401).body(Map.of(
+                    "error", "This account is inactive. Contact an administrator."));
             }
             if (!user.isEmailVerified()) {
+                loginAuthMetrics.failure();
                 return ResponseEntity.status(401).body(Map.of(
                     "error", "Email is not verified. Please verify your email before logging in."));
             }
             String token = jwtUtil.generateToken(user.getId(), user.getUsername(), user.getRole());
+            loginAuthMetrics.success();
             return ResponseEntity.ok(new JwtResponse(token, user.getRole()));
-        } else {
-            return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
+        } finally {
+            loginConcurrencyGate.release();
         }
+    }
+
+    private static ResponseEntity<Map<String, String>> overloadResponse(
+        int status,
+        long retryAfterSeconds,
+        String message,
+        String code
+    ) {
+        return ResponseEntity.status(status)
+            .header(HttpHeaders.RETRY_AFTER, String.valueOf(Math.max(1L, retryAfterSeconds)))
+            .body(Map.of("error", message, "code", code));
     }
 
     @PostMapping("/password-reset-request")
@@ -232,6 +297,8 @@ public class AuthController {
     }
 
     private static String clientIp(HttpServletRequest request) {
+        // Preserve historical email-throttle IP extraction (register/resend/reset).
+        // Login throttling uses TrustedClientIpResolver separately.
         if (request == null) {
             return "unknown";
         }

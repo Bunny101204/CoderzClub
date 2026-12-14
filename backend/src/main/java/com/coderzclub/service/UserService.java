@@ -38,6 +38,9 @@ public class UserService implements UserDetailsService {
     @Autowired
     private MongoTemplate mongoTemplate;
 
+    @Autowired(required = false)
+    private LoginAuthMetrics loginAuthMetrics;
+
     @Value("${app.verification.token-expiration-ms:86400000}")
     private long verificationTokenExpirationMs;
 
@@ -140,8 +143,14 @@ public class UserService implements UserDetailsService {
         if (mongoTemplate == null || username == null || username.isEmpty()) {
             return Optional.empty();
         }
+        // Kept for production compatibility with rare legacy mixed-case usernames.
+        // Do not remove without inventory evidence and a separate migration approval.
         Query query = new Query(Criteria.where("username").regex("^" + Pattern.quote(username) + "$", "i"));
-        return Optional.ofNullable(mongoTemplate.findOne(query, User.class));
+        User found = mongoTemplate.findOne(query, User.class);
+        if (found != null) {
+            recordLegacyLookup();
+        }
+        return Optional.ofNullable(found);
     }
 
     private Optional<User> findEmailCaseInsensitiveLegacy(String email) {
@@ -149,7 +158,17 @@ public class UserService implements UserDetailsService {
             return Optional.empty();
         }
         Query query = new Query(Criteria.where("email").regex("^" + Pattern.quote(email) + "$", "i"));
-        return Optional.ofNullable(mongoTemplate.findOne(query, User.class));
+        User found = mongoTemplate.findOne(query, User.class);
+        if (found != null) {
+            recordLegacyLookup();
+        }
+        return Optional.ofNullable(found);
+    }
+
+    private void recordLegacyLookup() {
+        if (loginAuthMetrics != null) {
+            loginAuthMetrics.legacyLookup();
+        }
     }
 
     public Optional<User> findByEmailVerificationToken(String token) {
