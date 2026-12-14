@@ -45,11 +45,13 @@ function retryAfterMs(res) {
 }
 
 function delayMs(attemptIndex, retryAfter, remaining) {
+  const mandated = retryAfter > 0 ? retryAfter : 0;
+  if (mandated > remaining) return null;
   const exp = Math.min(MAX_DELAY_MS, BASE_DELAY_MS * 2 ** attemptIndex);
-  const jittered = Math.floor(Math.random() * (exp + 1));
-  const floored = Math.max(retryAfter, jittered);
-  const capped = Math.min(MAX_DELAY_MS, floored);
-  return Math.max(0, Math.min(capped, remaining));
+  const room = Math.max(0, remaining - mandated);
+  const jitterCap = Math.min(exp, room);
+  const jitter = Math.min(jitterCap, Math.floor(Math.random() * (jitterCap + 1)));
+  return mandated + jitter;
 }
 
 function post(username) {
@@ -76,9 +78,10 @@ export default function () {
     const elapsed = Date.now() - started;
     const remaining = Math.max(0, MAX_TOTAL_WAIT_MS - elapsed);
     if (remaining <= 0) break;
-    let wait = delayMs(retries, retryAfterMs(res), remaining);
-    if (wait <= 0) wait = 1;
-    sleep(wait / 1000);
+    const wait = delayMs(retries, retryAfterMs(res), remaining);
+    if (wait == null) break;
+    const sleepMs = wait <= 0 ? 1 : wait;
+    sleep(sleepMs / 1000);
     retries += 1;
     res = post(username);
   }

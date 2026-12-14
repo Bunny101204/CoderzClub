@@ -20,30 +20,45 @@ test("parseRetryAfterMs prefers seconds header (axios lowercase)", () => {
   assert.equal(parseRetryAfterMs({}, 750), 750);
 });
 
-test("computeLoginRetryDelayMs respects Retry-After floor, cap, and remaining budget", () => {
-  const delay = computeLoginRetryDelayMs({
+test("computeLoginRetryDelayMs keeps Retry-After and adds jitter above it", () => {
+  const exact = computeLoginRetryDelayMs({
     attemptIndex: 0,
     retryAfterMs: 1500,
     baseDelayMs: 250,
     maxDelayMs: 2000,
     random: () => 0,
   });
-  assert.equal(delay, 1500);
-  const capped = computeLoginRetryDelayMs({
+  assert.equal(exact, 1500);
+  const jittered = computeLoginRetryDelayMs({
+    attemptIndex: 0,
+    retryAfterMs: 1000,
+    baseDelayMs: 250,
+    maxDelayMs: 2000,
+    random: () => 1,
+  });
+  assert.equal(jittered, 1250);
+  const cappedJitter = computeLoginRetryDelayMs({
     attemptIndex: 10,
     retryAfterMs: 0,
     baseDelayMs: 250,
     maxDelayMs: 2000,
     random: () => 1,
   });
-  assert.equal(capped, 2000);
-  const budgeted = computeLoginRetryDelayMs({
+  assert.equal(cappedJitter, 2000);
+  const serverWait = computeLoginRetryDelayMs({
+    attemptIndex: 0,
+    retryAfterMs: 5000,
+    baseDelayMs: 250,
+    maxDelayMs: 2000,
+    random: () => 0,
+  });
+  assert.equal(serverWait, 5000);
+  assert.equal(computeLoginRetryDelayMs({
     attemptIndex: 0,
     retryAfterMs: 1500,
     remainingBudgetMs: 400,
     random: () => 0,
-  });
-  assert.equal(budgeted, 400);
+  }), null);
 });
 
 test("loginWithOverloadRetry retries overload then succeeds; never retries 401", async () => {
@@ -81,28 +96,30 @@ test("loginWithOverloadRetry retries overload then succeeds; never retries 401",
   assert.equal(authCalls, 1);
 });
 
-test("default maxRetries is 2 and total wait budget stops further sleeps", async () => {
+test("default maxRetries is 2 and an oversized Retry-After stops automatic retry", async () => {
   assert.equal(LOGIN_RETRY_DEFAULTS.maxRetries, 2);
   let calls = 0;
-  let now = 0;
+  let slept = false;
   await assert.rejects(
     () => loginWithOverloadRetry(async () => {
       calls += 1;
       const err = new Error("busy");
       err.response = {
         status: 429,
-        headers: { "retry-after": "1" },
+        headers: { "retry-after": "5" },
         data: { code: "LOGIN_RATE_LIMITED" },
       };
       throw err;
     }, {
       maxRetries: 5,
       maxTotalWaitMs: 500,
-      sleep: async () => { now += 500; },
-      now: () => now,
+      maxDelayMs: 2000,
+      sleep: async () => { slept = true; },
+      now: () => 0,
       random: () => 0,
     }),
     (err) => err.response?.status === 429
   );
-  assert.ok(calls <= 3);
+  assert.equal(calls, 1);
+  assert.equal(slept, false);
 });

@@ -184,6 +184,50 @@ class AuthControllerLoginOverloadTest {
     }
 
     @Test
+    void usernameAndEmailShareOneAccountBudget() {
+        User user = activeUser("alice");
+        user.setEmail("alice@school.edu");
+        when(userService.findByUsernameOrEmail("alice")).thenReturn(Optional.of(user));
+        when(userService.findByUsernameOrEmail("Alice@School.edu")).thenReturn(Optional.of(user));
+        when(userService.checkPassword(anyString(), eq(user.getPasswordHash()))).thenReturn(false);
+        ReflectionTestUtils.setField(controller, "loginRateLimiter",
+            new LoginRateLimiter(null, true, false, 1, 300, 1000, 300));
+
+        ResponseEntity<?> first = controller.login(
+            new LoginRequest("alice", "bad"),
+            requestWithRemote("203.0.113.10")
+        );
+        assertEquals(401, first.getStatusCode().value());
+        ResponseEntity<?> second = controller.login(
+            new LoginRequest("Alice@School.edu", "bad"),
+            requestWithRemote("203.0.113.10")
+        );
+        assertEquals(429, second.getStatusCode().value());
+        assertEquals(1, gate.availablePermits());
+    }
+
+    @Test
+    void unknownUsernameAndEmailDoNotShareABudget() {
+        when(userService.findByUsernameOrEmail("ghost")).thenReturn(Optional.empty());
+        when(userService.findByUsernameOrEmail("ghost@school.edu")).thenReturn(Optional.empty());
+        ReflectionTestUtils.setField(controller, "loginRateLimiter",
+            new LoginRateLimiter(null, true, false, 1, 300, 1000, 300));
+
+        assertEquals(401, controller.login(
+            new LoginRequest("ghost", "bad"),
+            requestWithRemote("203.0.113.10")
+        ).getStatusCode().value());
+        assertEquals(401, controller.login(
+            new LoginRequest("ghost@school.edu", "bad"),
+            requestWithRemote("203.0.113.10")
+        ).getStatusCode().value());
+        assertEquals(429, controller.login(
+            new LoginRequest("ghost", "bad"),
+            requestWithRemote("203.0.113.10")
+        ).getStatusCode().value());
+    }
+
+    @Test
     void successfulLoginReturnsJwtCompatibleResponse() {
         User user = activeUser("carol");
         when(userService.findByUsernameOrEmail("carol")).thenReturn(Optional.of(user));

@@ -9,6 +9,8 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import com.coderzclub.model.User;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -22,7 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Atomic login attempt throttling by hashed account identity and client IP.
  * Defaults favor campus NAT (generous IP budget) with tighter per-account caps.
  * Redis failures follow {@code redis-fail-open} (default true) so auth stays available
- * while in-process concurrency gating still protects CPU.
+ * while in-process concurrency gating still protects CPU. The fail-closed local
+ * table is capped and expired entries are removed.
  */
 @Service
 public class LoginRateLimiter {
@@ -64,7 +67,11 @@ public class LoginRateLimiter {
     private final int ipWindowSeconds;
     private final StringRedisTemplate redis;
     private final DefaultRedisScript<List> script;
+    private final int maxLocalWindows;
     private final ConcurrentHashMap<String, LocalWindow> localWindows = new ConcurrentHashMap<>();
+
+    /** Cap for the process-local fallback so a Redis outage cannot grow without bound. */
+    static final int MAX_LOCAL_WINDOWS = 8192;
 
     @Autowired
     public LoginRateLimiter(
@@ -76,16 +83,50 @@ public class LoginRateLimiter {
         @Value("${app.login.rate-limit.ip-max-attempts:2000}") int ipMaxAttempts,
         @Value("${app.login.rate-limit.ip-window-seconds:300}") int ipWindowSeconds
     ) {
+        this(
+            redis,
+            enabled,
+            redisFailOpen,
+            Math.max(1, accountMaxAttempts),
+            Math.max(30, accountWindowSeconds),
+            Math.max(1, ipMaxAttempts),
+            Math.max(30, ipWindowSeconds),
+            MAX_LOCAL_WINDOWS
+        );
+    }
+
+    LoginRateLimiter(
+        StringRedisTemplate redis,
+        boolean enabled,
+        boolean redisFailOpen,
+        int accountMaxAttempts,
+        int accountWindowSeconds,
+        int ipMaxAttempts,
+        int ipWindowSeconds,
+        int maxLocalWindows
+    ) {
         this.redis = redis;
         this.enabled = enabled;
         this.redisFailOpen = redisFailOpen;
         this.accountMaxAttempts = Math.max(1, accountMaxAttempts);
-        this.accountWindowSeconds = Math.max(30, accountWindowSeconds);
+        this.accountWindowSeconds = Math.max(1, accountWindowSeconds);
         this.ipMaxAttempts = Math.max(1, ipMaxAttempts);
-        this.ipWindowSeconds = Math.max(30, ipWindowSeconds);
+        this.ipWindowSeconds = Math.max(1, ipWindowSeconds);
+        this.maxLocalWindows = Math.max(2, maxLocalWindows);
         this.script = new DefaultRedisScript<>();
         this.script.setScriptText(LUA);
         this.script.setResultType(List.class);
+    }
+
+    /**
+     * Known accounts share one bucket across username and email. Unknown
+     * identifiers keep the submitted string so distinct misses stay distinct.
+     */
+    public static String canonicalAccount(User user, String submitted) {
+        if (user != null && StringUtils.hasText(user.getId())) {
+            return "uid:" + user.getId().trim();
+        }
+        return submitted == null ? "" : submitted.trim();
     }
 
     public Decision check(String clientIp, String usernameOrEmail) {
@@ -128,23 +169,41 @@ public class LoginRateLimiter {
     }
 
     private Decision fallbackLocal(String accountKey, String ipKey) {
-        long now = System.currentTimeMillis();
-        if (!allowLocal(accountKey, now, accountMaxAttempts, accountWindowSeconds * 1000L)
-            || !allowLocal(ipKey, now, ipMaxAttempts, ipWindowSeconds * 1000L)) {
-            return Decision.deny(Math.max(1, accountWindowSeconds / 10));
+        synchronized (localWindows) {
+            long now = System.currentTimeMillis();
+            evictExpired(now);
+            boolean accountOk = allowLocalLocked(accountKey, now, accountMaxAttempts, accountWindowSeconds * 1000L);
+            boolean ipOk = allowLocalLocked(ipKey, now, ipMaxAttempts, ipWindowSeconds * 1000L);
+            if (!accountOk || !ipOk) {
+                return Decision.deny(Math.max(1, accountWindowSeconds / 10));
+            }
+            return Decision.allow();
         }
-        return Decision.allow();
     }
 
-    private boolean allowLocal(String key, long now, int max, long windowMs) {
-        LocalWindow window = localWindows.compute(key, (ignored, existing) -> {
-            if (existing == null || now - existing.startedAtMs >= windowMs) {
-                return new LocalWindow(now);
+    /**
+     * Drop expired windows. When the table is still full, new keys are rejected
+     * instead of evicting live counters or growing the map.
+     */
+    void evictExpired(long now) {
+        localWindows.entrySet().removeIf(entry -> now >= entry.getValue().expiresAtMs);
+    }
+
+    int localWindowCount() {
+        return localWindows.size();
+    }
+
+    private boolean allowLocalLocked(String key, long now, int max, long windowMs) {
+        LocalWindow current = localWindows.get(key);
+        if (current == null || now >= current.expiresAtMs) {
+            localWindows.remove(key);
+            if (localWindows.size() >= maxLocalWindows) {
+                return false;
             }
-            existing.count.incrementAndGet();
-            return existing;
-        });
-        return window.count.get() <= max;
+            localWindows.put(key, new LocalWindow(now + windowMs));
+            return true;
+        }
+        return current.count.incrementAndGet() <= max;
     }
 
     static String hashIdentity(String usernameOrEmail) {
@@ -179,11 +238,11 @@ public class LoginRateLimiter {
     }
 
     private static final class LocalWindow {
-        private final long startedAtMs;
+        private final long expiresAtMs;
         private final AtomicInteger count = new AtomicInteger(1);
 
-        private LocalWindow(long startedAtMs) {
-            this.startedAtMs = startedAtMs;
+        private LocalWindow(long expiresAtMs) {
+            this.expiresAtMs = expiresAtMs;
         }
     }
 }

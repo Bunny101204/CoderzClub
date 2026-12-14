@@ -162,20 +162,24 @@ public class AuthController {
         }
 
         try {
-            LoginRateLimiter.Decision rate = loginRateLimiter.check(clientIp, req.getUsername());
+            // Resolve the account before counting so username and email share one bucket.
+            Optional<User> userOpt = userService.findByUsernameOrEmail(req.getUsername());
+            User user = userOpt.orElse(null);
+            LoginRateLimiter.Decision rate = loginRateLimiter.check(
+                clientIp,
+                LoginRateLimiter.canonicalAccount(user, req.getUsername())
+            );
             if (!rate.allowed()) {
                 loginAuthMetrics.rateLimited();
                 return overloadResponse(429, rate.retryAfterSeconds(),
                     "Too many login attempts. Please try again shortly.", "LOGIN_RATE_LIMITED");
             }
 
-            Optional<User> userOpt = userService.findByUsernameOrEmail(req.getUsername());
-            if (userOpt.isEmpty()) {
+            if (user == null) {
                 loginAuthMetrics.failure();
                 return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));
             }
 
-            User user = userOpt.get();
             if (user.isDeleted()) {
                 loginAuthMetrics.failure();
                 return ResponseEntity.status(401).body(Map.of("error", "Invalid credentials"));

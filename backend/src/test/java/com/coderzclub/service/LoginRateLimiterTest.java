@@ -1,5 +1,6 @@
 package com.coderzclub.service;
 
+import com.coderzclub.model.User;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -58,6 +59,40 @@ class LoginRateLimiterTest {
         assertEquals(a, b);
         assertNotEquals("admin@example.com", a);
         assertEquals(64, a.length());
+    }
+
+    @Test
+    void localFallbackStaysBoundedAndDropsExpiredWindows() {
+        LoginRateLimiter limiter = new LoginRateLimiter(null, true, false, 100, 1, 100, 1, 3);
+        assertTrue(limiter.check("203.0.113.8", "seed").allowed());
+        boolean denied = false;
+        for (int i = 0; i < 20; i++) {
+            if (!limiter.check("203.0.113.8", "user" + i).allowed()) {
+                denied = true;
+                break;
+            }
+        }
+        assertTrue(denied);
+        assertTrue(limiter.localWindowCount() <= 3);
+        limiter.evictExpired(System.currentTimeMillis() + 60_000L);
+        assertEquals(0, limiter.localWindowCount());
+    }
+
+    @Test
+    void canonicalAccountCollapsesKnownAliases() {
+        User user = new User();
+        user.setId("abc123");
+        String usernameKey = LoginRateLimiter.canonicalAccount(user, "alice");
+        String emailKey = LoginRateLimiter.canonicalAccount(user, "alice@school.edu");
+        assertEquals(usernameKey, emailKey);
+        assertEquals(
+            LoginRateLimiter.hashIdentity(usernameKey),
+            LoginRateLimiter.hashIdentity(LoginRateLimiter.canonicalAccount(user, "ALICE@school.edu"))
+        );
+        assertNotEquals(
+            LoginRateLimiter.hashIdentity("alice"),
+            LoginRateLimiter.hashIdentity("alice@school.edu")
+        );
     }
 
     @Test

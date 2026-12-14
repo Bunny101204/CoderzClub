@@ -2,8 +2,9 @@
  * Bounded login retries for authentication overload only (HTTP 429 / 503).
  * Invalid credentials (401) and other client errors are never retried.
  *
- * Budget: initial attempt + maxRetries, with Retry-After floor, full jitter,
- * and a hard total wait cap so authClient's 15s timeout is not exhausted by sleeps.
+ * The server Retry-After interval is never shortened. Jitter is added above that
+ * minimum. If the mandated wait does not fit in the remaining client budget,
+ * automatic retry stops instead of firing early.
  */
 
 const OVERLOAD_STATUSES = new Set([429, 503]);
@@ -57,7 +58,10 @@ export function parseRetryAfterMs(headers, fallbackMs = 1000) {
 }
 
 /**
- * Exponential backoff with full jitter, capped, never below Retry-After (within caps).
+ * Wait at least Retry-After, plus randomized jitter above that minimum.
+ * Returns null when Retry-After itself exceeds the remaining budget so the
+ * caller stops instead of sleeping a shorter interval and retrying early.
+ * maxDelayMs caps only the jitter span, never the server-mandated wait.
  */
 export function computeLoginRetryDelayMs({
   attemptIndex,
@@ -67,14 +71,21 @@ export function computeLoginRetryDelayMs({
   remainingBudgetMs = Number.POSITIVE_INFINITY,
   random = Math.random,
 } = {}) {
-  const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** Math.max(0, attemptIndex));
-  const jittered = Math.floor(random() * (exp + 1));
-  const floored = Math.max(retryAfterMs, jittered);
-  const capped = Math.min(maxDelayMs, floored);
-  if (!Number.isFinite(remainingBudgetMs)) {
-    return capped;
+  const mandated = Number.isFinite(retryAfterMs) && retryAfterMs > 0 ? retryAfterMs : 0;
+  if (Number.isFinite(remainingBudgetMs) && mandated > remainingBudgetMs) {
+    return null;
   }
-  return Math.max(0, Math.min(capped, remainingBudgetMs));
+  const exp = Math.min(
+    Math.max(0, maxDelayMs),
+    Math.max(0, baseDelayMs) * 2 ** Math.max(0, attemptIndex)
+  );
+  const room = Number.isFinite(remainingBudgetMs)
+    ? Math.max(0, remainingBudgetMs - mandated)
+    : exp;
+  const jitterCap = Math.min(exp, room);
+  const roll = Math.max(0, Math.min(1, Number(random()) || 0));
+  const jitter = Math.min(jitterCap, Math.floor(roll * (jitterCap + 1)));
+  return mandated + jitter;
 }
 
 /**
@@ -115,7 +126,7 @@ export async function loginWithOverloadRetry(loginOnce, options = {}) {
         throw err;
       }
       const retryAfterMs = parseRetryAfterMs(err?.response?.headers, baseDelayMs);
-      let delayMs = computeLoginRetryDelayMs({
+      const delayMs = computeLoginRetryDelayMs({
         attemptIndex: attempt,
         retryAfterMs,
         baseDelayMs,
@@ -123,15 +134,13 @@ export async function loginWithOverloadRetry(loginOnce, options = {}) {
         remainingBudgetMs,
         random: options.random || Math.random,
       });
-      // Retry-After: 0 means "retry now" — still yield briefly so we do not hot-loop.
-      if (delayMs <= 0 && remainingBudgetMs > 0) {
-        delayMs = 1;
-      }
-      if (delayMs <= 0) {
+      if (delayMs == null) {
         throw err;
       }
+      // Retry-After: 0 means "retry now" — still yield briefly so we do not hot-loop.
+      const waitMs = delayMs <= 0 ? 1 : delayMs;
       attempt += 1;
-      await sleep(delayMs);
+      await sleep(waitMs);
     }
   }
 }
