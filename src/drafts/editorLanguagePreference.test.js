@@ -15,6 +15,7 @@ test("stale unsupported language preferences fall back to Python", () => {
 });
 
 test("the selected release language is restored for the same problem", () => {
+  applyEnabledLanguages(CATALOG_LANGUAGE_IDS.map((id) => ({ id })));
   const store = new Map();
   global.localStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -26,10 +27,12 @@ test("the selected release language is restored for the same problem", () => {
   assert.equal(readSavedEditorLanguage("p2", null), 71);
   saveEditorLanguage("p2", null, 62);
   assert.equal(readSavedEditorLanguage("p2", null), 62);
+  resetLanguageCatalogForTests();
   delete global.localStorage;
 });
 
 test("every certified catalog language can be selected and restored", () => {
+  applyEnabledLanguages(CATALOG_LANGUAGE_IDS.map((id) => ({ id })));
   const store = new Map();
   global.localStorage = {
     getItem: (key) => (store.has(key) ? store.get(key) : null),
@@ -39,6 +42,7 @@ test("every certified catalog language can be selected and restored", () => {
     saveEditorLanguage("p-all", null, id);
     assert.equal(readSavedEditorLanguage("p-all", null), id);
   }
+  resetLanguageCatalogForTests();
   delete global.localStorage;
 });
 

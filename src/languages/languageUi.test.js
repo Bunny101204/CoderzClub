@@ -15,16 +15,16 @@ test("language dropdowns render the full catalog and mark unavailable languages"
   assert.equal(editor.includes('<option value={71}>Python</option>'), false);
   assert.equal(utilBar.includes('<option value={71}>Python</option>'), false);
   assert.match(editor, /useCatalogLanguages/);
-  assert.match(utilBar, /isCatalogLanguageEnabled/);
+  assert.match(utilBar, /importLanguageSource/);
 });
 
 test("disabled languages cannot be selected or imported", () => {
   assert.match(editor, /if \(!isCatalogLanguageEnabled\(next\)\) return;/);
-  assert.match(utilBar, /!isCatalogLanguageEnabled\(langId\)/);
+  assert.match(utilBar, /!enabledLanguages\.some/);
 });
 
 test("language selection loads the backend catalog rather than a hardcoded pair", () => {
   assert.match(editor, /loadLanguageCatalog|useCatalogLanguages/);
-  assert.match(utilBar, /useCatalogLanguages/);
+  assert.match(editor, /<UtilBar catalogLanguages=\{catalogLanguages\}/);
   assert.equal(editor.includes("SUPPORTED_LANGUAGES"), false);
 });

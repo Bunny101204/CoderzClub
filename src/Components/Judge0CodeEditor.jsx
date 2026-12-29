@@ -3,7 +3,7 @@ import "../index.css";
 import UtilBar from "./UtilBar";
 import { EditorContextAPI } from "./EditorContextAPI";
 import { chooseStarterCode, FILE_EXTENSIONS, LANGUAGE_NAMES } from "./LanguageTemplates";
-import { catalogLanguageLabel, isCatalogLanguageEnabled } from "../languages/languageCatalog.js";
+import { catalogLanguageLabel, languagesForMode } from "../languages/languageCatalog.js";
 import { useCatalogLanguages } from "../languages/useEnabledLanguages.js";
 import { applyLanguageSwitch } from "./editorLanguageDrafts";
 import { executionStdin } from "../execution/customStdin.js";
@@ -56,14 +56,19 @@ const Judge0CodeEditor = ({
   const { user } = useAuth();
   const editorChrome = editorSurfaceClasses(theme);
   // Use controlled or internal state for languageId
-  const catalogLanguages = useCatalogLanguages();
+  const catalog = useCatalogLanguages();
+  const catalogLanguages = languagesForMode(catalog, executionMode);
+  const isCatalogLanguageEnabled = (id) =>
+    catalogLanguages.some((item) => item.id === Number(id) && item.enabled);
+  const defaultLanguageId = catalogLanguages.find((item) => item.enabled)?.id ?? 71;
+  const languageUnavailable = !catalogLanguages.some((item) => item.enabled);
   const [internalLanguageId, setInternalLanguageId] = useState(() => {
     const initial = propLanguageId !== undefined ? Number(propLanguageId) : readSavedEditorLanguage(problemId, contestId);
-    return isCatalogLanguageEnabled(initial) ? initial : 71;
+    return isCatalogLanguageEnabled(initial) ? initial : defaultLanguageId;
   });
   const requestedLanguageId =
     propLanguageId !== undefined ? Number(propLanguageId) : internalLanguageId;
-  const languageId = isCatalogLanguageEnabled(requestedLanguageId) ? requestedLanguageId : 71;
+  const languageId = isCatalogLanguageEnabled(requestedLanguageId) ? requestedLanguageId : defaultLanguageId;
   const sourceCodeRef = useRef("");
   const draftRef = useRef(null);
   const languageDraftsRef = useRef({});
@@ -98,9 +103,7 @@ const Judge0CodeEditor = ({
   const preferredLanguageId = propLanguageId !== undefined ? propLanguageId : 71;
   const [internalSourceCode, setInternalSourceCode] = useState(() => {
     if (propSetEditorCode) return initialCode;
-    const startingLanguage = propLanguageId !== undefined
-      ? propLanguageId
-      : readSavedEditorLanguage(problemId, contestId);
+    const startingLanguage = languageId;
     const local = readInitialDraftCode({
       userId: user?.id,
       contestId,
@@ -147,8 +150,8 @@ const Judge0CodeEditor = ({
   if (submitGateRef.current == null) submitGateRef.current = createMutationGate();
   const contestMode = Boolean(contestId);
   const contestLive = contestMode && contestStatus === "LIVE";
-  const runLocked = contestMode ? !contestLive : executionLocked;
-  const customRunLocked = contestMode ? true : executionLocked;
+  const runLocked = languageUnavailable || (contestMode ? !contestLive : executionLocked);
+  const customRunLocked = languageUnavailable || contestMode || executionLocked;
   const eventSourceRef = useRef(null);
   const draftEnabled = !propSetEditorCode && Boolean(problemId);
   const draft = useEditorDraft({
@@ -176,10 +179,10 @@ const Judge0CodeEditor = ({
       setLanguageId(stored);
       return;
     }
-    if (!isCatalogLanguageEnabled(languageRef.current)) {
-      setLanguageId(71);
+    if (!languageUnavailable && !isCatalogLanguageEnabled(languageRef.current)) {
+      setLanguageId(defaultLanguageId);
     }
-  }, [catalogLanguages, problemId, contestId, propLanguageId]);
+  }, [catalog, executionMode, problemId, contestId, propLanguageId]);
 
   // New features
   const [startTime, setStartTime] = useState(null);
@@ -785,7 +788,7 @@ const Judge0CodeEditor = ({
 
   // Helper to run a single test case (for submit)
   const contestSubmitEnabled = Boolean(contestId) && contestStatus === "LIVE";
-  const submitLocked = contestId ? !contestSubmitEnabled : executionLocked;
+  const submitLocked = languageUnavailable || (contestId ? !contestSubmitEnabled : executionLocked);
 
   const handleSubmitSolution = async () => {
     if (submitLocked) {
@@ -1242,6 +1245,7 @@ const Judge0CodeEditor = ({
           </div>
         </div>
       ) : null}
+      {languageUnavailable && <p role="status">No languages available for this problem.</p>}
       <EditorContextAPI.Provider
         value={{
           setLanguageId,
@@ -1252,7 +1256,7 @@ const Judge0CodeEditor = ({
         }}
       >
         {/* Show language selector and download in test case mode, UtilBar otherwise */}
-        {isTestCaseMode ? utilBarRow : <UtilBar />}
+        {isTestCaseMode ? utilBarRow : <UtilBar catalogLanguages={catalogLanguages} />}
       </EditorContextAPI.Provider>
       <div className={`relative flex mb-4 border rounded-lg overflow-hidden ${theme === "light" ? "border-gray-300" : "border-gray-700"}`}>
         {/* Line Numbers */}

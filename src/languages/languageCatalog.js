@@ -1,22 +1,26 @@
+import { languageSupportsMode } from "../Components/executionModes.js";
 import { LANGUAGE_NAMES, RELEASE_ENABLED_LANGUAGE_IDS } from "../Components/LanguageTemplates.js";
 
 
-/** Catalog order: verified languages first, then the remaining advertised IDs. */
-export const CATALOG_LANGUAGE_IDS = Object.freeze([
-  71, 54, 50, 62, 63, 51, 74, 60, 68, 72, 73, 78, 81, 83,
-]);
+export const CATALOG_LANGUAGE_IDS = Object.freeze([...RELEASE_ENABLED_LANGUAGE_IDS]);
 
-/** Used only until GET /api/languages succeeds. Matches the current verified release set. */
-export const FALLBACK_ENABLED_LANGUAGES = Object.freeze(
-  RELEASE_ENABLED_LANGUAGE_IDS.map((id) => ({ id, name: LANGUAGE_NAMES[id] })),
-);
+// Only the two languages shared with the previous backend are safe before discovery.
+const fallbackIds = [71, 54];
+
+export function languagesForMode(list, mode) {
+  return list.map((item) => ({
+    ...item,
+    enabled: item.enabled && languageSupportsMode(item, mode),
+  }));
+}
 
 function fallbackCatalog() {
   return CATALOG_LANGUAGE_IDS.map((id) => ({
     id,
     name: LANGUAGE_NAMES[id] || String(id),
-    enabled: RELEASE_ENABLED_LANGUAGE_IDS.includes(id),
-    liveProviderVerified: RELEASE_ENABLED_LANGUAGE_IDS.includes(id),
+    enabled: fallbackIds.includes(id),
+    functionHarnessBatch: fallbackIds.includes(id),
+    liveProviderVerified: false,
   }));
 }
 
@@ -75,11 +79,12 @@ export function applyCatalogLanguages(list) {
     byId.set(id, {
       id,
       name: displayName(item, id),
-      enabled: item.enabled !== false,
+      enabled: item.enabled === true,
+      standardPerCase: item.standardPerCase !== false,
+      functionHarnessBatch: item.functionHarnessBatch === true,
       liveProviderVerified: item.liveProviderVerified === true,
     });
   }
-  if (byId.size === 0) return getCatalogLanguages();
   return applyCatalog(CATALOG_LANGUAGE_IDS.map((id) => byId.get(id) || {
     id,
     name: LANGUAGE_NAMES[id] || String(id),
@@ -89,26 +94,10 @@ export function applyCatalogLanguages(list) {
 }
 
 export function applyEnabledLanguages(list) {
-  const enabled = new Map();
-  for (const item of Array.isArray(list) ? list : []) {
-    const id = Number(item?.id);
-    if (!Number.isInteger(id) || enabled.has(id)) continue;
-    if (item.enabled === false) continue;
-    enabled.set(id, displayName(item, id));
-  }
-  if (enabled.size === 0) return getEnabledLanguages();
-  const next = fallbackCatalog().map((item) => ({
+  applyCatalogLanguages((Array.isArray(list) ? list : []).map((item) => ({
     ...item,
-    name: enabled.get(item.id) || item.name,
-    enabled: enabled.has(item.id),
-    liveProviderVerified: enabled.has(item.id) && item.liveProviderVerified,
-  }));
-  for (const [id, name] of enabled) {
-    if (!next.some((item) => item.id === id)) {
-      next.push({ id, name, enabled: true, liveProviderVerified: false });
-    }
-  }
-  applyCatalog(next);
+    enabled: item?.enabled === undefined || item.enabled === true,
+  })));
   return getEnabledLanguages();
 }
 
@@ -123,10 +112,20 @@ export async function loadLanguageCatalog(fetchImpl, url) {
     throw new Error("Language catalog is unavailable");
   }
   const body = await response.json();
-  if (Array.isArray(body?.languages) && body.languages.length > 0) {
+  if (Array.isArray(body?.languages)) {
     applyCatalogLanguages(body.languages);
+  } else if (Array.isArray(body?.enabledLanguages)) {
+    applyEnabledLanguages(body.enabledLanguages);
   } else {
-    applyEnabledLanguages(body?.enabledLanguages);
+    throw new Error("Invalid language catalog");
   }
   return getCatalogLanguages();
+}
+
+// Recheck after FileReader completes. Switching saves the old draft and installs
+// the destination template, so apply the imported text last.
+export function importLanguageSource(editor, id, source) {
+  if (!isCatalogLanguageEnabled(id)) return;
+  editor.setLanguageId(id);
+  editor.setSourceCode(source);
 }

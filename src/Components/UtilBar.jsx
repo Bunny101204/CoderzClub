@@ -2,14 +2,12 @@ import React, { useRef } from "react";
 import { EditorContextAPI } from "./EditorContextAPI";
 import { useContext } from "react";
 import { FILE_EXTENSIONS, languageIdFromFileName } from "./LanguageTemplates";
-import { catalogLanguageLabel, isCatalogLanguageEnabled } from "../languages/languageCatalog.js";
-import { useCatalogLanguages, useEnabledLanguages } from "../languages/useEnabledLanguages.js";
+import { catalogLanguageLabel, importLanguageSource } from "../languages/languageCatalog.js";
 
-function UtilBar() {
+function UtilBar({ catalogLanguages }) {
   let c = useContext(EditorContextAPI);
   const fileInputRef = useRef();
-  const catalogLanguages = useCatalogLanguages();
-  const enabledLanguages = useEnabledLanguages();
+  const enabledLanguages = catalogLanguages.filter((language) => language.enabled);
   const accept = enabledLanguages
     .map((language) => FILE_EXTENSIONS[language.id])
     .filter(Boolean)
@@ -24,15 +22,14 @@ function UtilBar() {
     const file = e.target.files[0];
     if (!file) return;
     const langId = languageIdFromFileName(file.name);
-    if (!langId || !isCatalogLanguageEnabled(langId)) {
+    if (!langId || !enabledLanguages.some(({ id }) => id === langId)) {
       alert("Unsupported file type. Please select a supported code file.");
       e.target.value = "";
       return;
     }
     const reader = new FileReader();
     reader.onload = (event) => {
-      c.setSourceCode(event.target.result);
-      c.setLanguageId(langId);
+      importLanguageSource(c, langId, event.target.result);
     };
     reader.readAsText(file);
     e.target.value = "";

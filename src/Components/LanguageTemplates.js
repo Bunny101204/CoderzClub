@@ -51,8 +51,6 @@ int main() {
   // Go (language_id: 60)
   60: `package main
 
-import "fmt"
-
 func main() {
     // Your code goes here
     
@@ -171,8 +169,7 @@ export const FILE_EXTENSIONS = {
 };
 
 /**
- * Fallback only. The editor reads enabled languages from GET /api/languages.
- * Keep this aligned with LanguageCapabilityCatalog until that request succeeds.
+ * Known editor IDs. Availability is determined by the backend catalog.
  */
 export const RELEASE_ENABLED_LANGUAGE_IDS = [71, 54, 50, 62, 63, 51, 74, 60, 68, 72, 73, 78, 81, 83];
 
@@ -180,5 +177,3 @@ export const SUPPORTED_LANGUAGES = RELEASE_ENABLED_LANGUAGE_IDS.map((id) => ({
   id,
   name: LANGUAGE_NAMES[id],
 }));
-
-
