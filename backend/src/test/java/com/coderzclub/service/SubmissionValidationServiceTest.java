@@ -58,10 +58,8 @@ class SubmissionValidationServiceTest {
     }
 
     @Test
-    void goLanguageIsRejectedUntilLiveVerified() {
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> validationService.validateSubmissionRequest("p1", "package main\nfunc main() {}", 60));
-        assertTrue(ex.getMessage().contains("unsupported"));
+    void goLanguageIsAcceptedForSubmission() {
+        validationService.validateSubmissionRequest("p1", "package main\nfunc main() {}", 60);
     }
 
     @Test
@@ -75,11 +73,16 @@ class SubmissionValidationServiceTest {
     }
 
     @Test
-    void javaLanguageIsRejectedUntilLiveVerified() {
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> validationService.validateSubmissionRequest(
-                    "p1", "public class Main { public static void main(String[] a) {} }", 62));
-        assertTrue(ex.getMessage().contains("unsupported"));
+    void javaLanguageIsAcceptedForSubmission() {
+        validationService.validateSubmissionRequest(
+            "p1", "public class Main { public static void main(String[] a) {} }", 62);
+    }
+
+    @Test
+    void everyCertifiedCatalogLanguageIsAcceptedForSubmission() {
+        for (int id : new int[] {71, 54, 62, 63, 50, 51, 74, 60, 68, 72, 73, 78, 81, 83}) {
+            validationService.validateSubmissionRequest("p1", "print(1)", id);
+        }
     }
 
     @Test

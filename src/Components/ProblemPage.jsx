@@ -61,8 +61,7 @@ const ProblemPage = ({ problems }) => {
     return <div className="text-white p-6">Problem not found</div>;
   }
 
-  // Default to Java (62)
-  const [languageId, setLanguageId] = useState(62);
+  const [languageId, setLanguageId] = useState(71);
   // Generate template for current language
   const getTemplate = (langId) => {
     const lang = languageIdToName[langId];

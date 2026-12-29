@@ -146,6 +146,12 @@ export const LANGUAGE_NAMES = {
   83: "Swift",
 };
 
+export function languageIdFromFileName(fileName) {
+  const ext = String(fileName || "").split(".").pop().toLowerCase();
+  const match = Object.entries(FILE_EXTENSIONS).find(([, value]) => value === ext);
+  return match ? Number(match[0]) : null;
+}
+
 // File extensions mapping
 export const FILE_EXTENSIONS = {
   50: "c",
@@ -164,13 +170,15 @@ export const FILE_EXTENSIONS = {
   83: "swift",
 };
 
-/** Student-selectable languages aligned with LanguageCapabilityCatalog release gating. */
-export const RELEASE_ENABLED_LANGUAGE_IDS = [71, 54];
+/**
+ * Fallback only. The editor reads enabled languages from GET /api/languages.
+ * Keep this aligned with LanguageCapabilityCatalog until that request succeeds.
+ */
+export const RELEASE_ENABLED_LANGUAGE_IDS = [71, 54, 50, 62, 63, 51, 74, 60, 68, 72, 73, 78, 81, 83];
 
-// Supported languages for dropdown (release-enabled only)
-export const SUPPORTED_LANGUAGES = [
-  { id: 71, name: "Python" },
-  { id: 54, name: "C++" },
-];
+export const SUPPORTED_LANGUAGES = RELEASE_ENABLED_LANGUAGE_IDS.map((id) => ({
+  id,
+  name: LANGUAGE_NAMES[id],
+}));
 
 

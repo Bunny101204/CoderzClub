@@ -2,7 +2,9 @@ import React, { useState, useEffect, useRef } from "react";
 import "../index.css";
 import UtilBar from "./UtilBar";
 import { EditorContextAPI } from "./EditorContextAPI";
-import { chooseStarterCode } from "./LanguageTemplates";
+import { chooseStarterCode, FILE_EXTENSIONS, LANGUAGE_NAMES } from "./LanguageTemplates";
+import { catalogLanguageLabel, isCatalogLanguageEnabled } from "../languages/languageCatalog.js";
+import { useCatalogLanguages } from "../languages/useEnabledLanguages.js";
 import { applyLanguageSwitch } from "./editorLanguageDrafts";
 import { executionStdin } from "../execution/customStdin.js";
 import {
@@ -33,7 +35,7 @@ import { CONTEST_RUN_MAX_POLLS, getContestRunPollDelay, isTerminalContestRun } f
 import { useAuth } from "../context/AuthContext";
 import { readInitialDraftCode } from "../drafts/codeDraft";
 import { useEditorDraft } from "../drafts/useEditorDraft";
-import { readSavedEditorLanguage, saveEditorLanguage } from "../drafts/editorLanguagePreference";
+import { readSavedEditorLanguage, readStoredEditorLanguageId, saveEditorLanguage } from "../drafts/editorLanguagePreference";
 
 const Judge0CodeEditor = ({
   initialCode = "",
@@ -54,17 +56,21 @@ const Judge0CodeEditor = ({
   const { user } = useAuth();
   const editorChrome = editorSurfaceClasses(theme);
   // Use controlled or internal state for languageId
-  const [internalLanguageId, setInternalLanguageId] = useState(() =>
-    propLanguageId !== undefined ? Number(propLanguageId) : readSavedEditorLanguage(problemId, contestId)
-  );
-  const languageId =
-    propLanguageId !== undefined ? propLanguageId : internalLanguageId;
+  const catalogLanguages = useCatalogLanguages();
+  const [internalLanguageId, setInternalLanguageId] = useState(() => {
+    const initial = propLanguageId !== undefined ? Number(propLanguageId) : readSavedEditorLanguage(problemId, contestId);
+    return isCatalogLanguageEnabled(initial) ? initial : 71;
+  });
+  const requestedLanguageId =
+    propLanguageId !== undefined ? Number(propLanguageId) : internalLanguageId;
+  const languageId = isCatalogLanguageEnabled(requestedLanguageId) ? requestedLanguageId : 71;
   const sourceCodeRef = useRef("");
   const draftRef = useRef(null);
   const languageDraftsRef = useRef({});
   const languageRef = useRef(languageId);
   const setLanguageId = (value) => {
     const next = Number(value);
+    if (!isCatalogLanguageEnabled(next)) return;
     const draftOwnsCode = !propSetEditorCode && Boolean(problemId) && Boolean(user?.id);
     if (!draftOwnsCode && !propSetEditorCode && Number(languageRef.current) !== next) {
       const template = chooseStarterCode(next, initialCode, propLanguageId !== undefined ? propLanguageId : 71);
@@ -162,17 +168,18 @@ const Judge0CodeEditor = ({
   });
   draftRef.current = draft;
 
-  const languageNames = {
-    50: "C",
-    54: "C++",
-    62: "Java",
-    71: "Python",
-    63: "JavaScript",
-    74: "TypeScript",
-    60: "Go",
-    68: "PHP",
-    72: "Ruby",
-  };
+  const languageNames = LANGUAGE_NAMES;
+
+  useEffect(() => {
+    const stored = readStoredEditorLanguageId(problemId, contestId);
+    if (propLanguageId === undefined && stored && isCatalogLanguageEnabled(stored) && Number(languageRef.current) !== stored) {
+      setLanguageId(stored);
+      return;
+    }
+    if (!isCatalogLanguageEnabled(languageRef.current)) {
+      setLanguageId(71);
+    }
+  }, [catalogLanguages, problemId, contestId, propLanguageId]);
 
   // New features
   const [startTime, setStartTime] = useState(null);
@@ -246,32 +253,7 @@ const Judge0CodeEditor = ({
 
   // UtilityFunctions.jsx
   let downloadCode = (sourceCode, languageId) => {
-    const languages = {
-      50: "C",
-      54: "C++",
-      62: "Java",
-      71: "Python",
-      63: "JavaScript",
-      74: "TypeScript",
-      60: "Go",
-      68: "PHP",
-      72: "Ruby",
-    };
-
-    const language = languages[languageId];
-    const extension =
-      {
-        Java: "java",
-        C: "c",
-        "C++": "cpp",
-        Python: "py",
-        JavaScript: "js",
-        TypeScript: "ts",
-        Go: "go",
-        PHP: "php",
-        Ruby: "rb",
-        txt: "txt",
-      }[language] || "txt";
+    const extension = FILE_EXTENSIONS[languageId] || "txt";
 
     const blob = new Blob([sourceCode], { type: "text/plain" });
     const link = document.createElement("a");
@@ -1201,9 +1183,11 @@ const Judge0CodeEditor = ({
           onChange={(e) => setLanguageId(Number(e.target.value))}
           className="app-input px-3 py-1 rounded text-sm focus:outline-none"
         >
-          {/* Release-gated: only languages enabled in LanguageCapabilityCatalog. */}
-          <option value={71}>Python</option>
-          <option value={54}>C++</option>
+          {catalogLanguages.map((language) => (
+            <option key={language.id} value={language.id} disabled={!language.enabled}>
+              {catalogLanguageLabel(language)}
+            </option>
+          ))}
         </select>
 
         {/* Timer */}
@@ -1299,7 +1283,7 @@ const Judge0CodeEditor = ({
             const val = ta.value;
             const IND = "    "; // 4 spaces
 
-            const braceLangs = [50, 54, 62, 63, 74, 60, 68, 72];
+            const braceLangs = [50, 51, 54, 60, 62, 63, 68, 72, 73, 74, 78, 81, 83];
             const isBraceLang = braceLangs.includes(languageId);
             const isPython = languageId === 71;
 

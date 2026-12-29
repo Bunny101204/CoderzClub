@@ -82,9 +82,9 @@ class Judge0ExecutionServiceRoutingTest {
     }
 
     @Test
-    void disabledJavaIsRejectedBeforeProviderCall() {
+    void uncataloguedLanguageIsRejectedBeforeProviderCall() {
         IncompatibleExecutionException ex = assertThrows(IncompatibleExecutionException.class, () ->
-            service.executeTestCases("return input.trim();", 62,
+            service.executeTestCases("return input.trim();", 45,
                 List.of(caseOf("a", "a")), List.of(), ExecutionMode.FUNCTION_HARNESS_BATCH,
                 FunctionHarnessService.FORMAT_VERSION));
         assertTrue(ex.getMessage().contains("not enabled"));

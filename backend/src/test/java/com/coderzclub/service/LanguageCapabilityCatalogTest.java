@@ -11,24 +11,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LanguageCapabilityCatalogTest {
     private final LanguageCapabilityCatalog catalog = new LanguageCapabilityCatalog();
 
+    private static final int[] CATALOG_IDS = {71, 54, 62, 63, 50, 51, 74, 60, 68, 72, 73, 78, 81, 83};
+
     @Test
     void catalogContainsOnlyIntentionalEditorLanguages() {
         assertEquals(14, catalog.all().size());
-        assertTrue(catalog.isEnabled(71));
-        assertTrue(catalog.isEnabled(54));
-        assertFalse(catalog.isEnabled(62));
-        assertFalse(catalog.isEnabled(63));
-        assertFalse(catalog.isEnabled(50));
+        for (int id : CATALOG_IDS) {
+            assertTrue(catalog.isEnabled(id), "language " + id + " should be enabled");
+        }
+        assertEquals(14, catalog.enabled().size());
     }
 
     @Test
     void releaseLanguagesAreLiveProviderVerified() {
-        assertTrue(catalog.get(71).liveProviderVerified());
-        assertTrue(catalog.get(54).liveProviderVerified());
-        assertFalse(catalog.get(62).liveProviderVerified());
-        assertFalse(catalog.get(63).liveProviderVerified());
+        for (LanguageCapability capability : catalog.all()) {
+            assertTrue(capability.enabled());
+            assertTrue(capability.liveProviderVerified());
+        }
         assertTrue(catalog.anyLiveProviderVerified());
-        assertEquals(2, catalog.enabled().size());
+        assertEquals(14, catalog.enabled().size());
     }
 
     @Test
@@ -53,13 +54,15 @@ class LanguageCapabilityCatalogTest {
 
     @Test
     void harnessSupportIsOnlyForEnabledJavaPythonCppWhenEnabled() {
-        assertFalse(catalog.supports(62, ExecutionMode.FUNCTION_HARNESS_BATCH));
+        assertTrue(catalog.supports(62, ExecutionMode.FUNCTION_HARNESS_BATCH));
         assertTrue(catalog.supports(71, ExecutionMode.FUNCTION_HARNESS_BATCH));
         assertTrue(catalog.supports(54, ExecutionMode.FUNCTION_HARNESS_BATCH));
-        assertFalse(catalog.supports(50, ExecutionMode.FUNCTION_HARNESS_BATCH));
-        assertFalse(catalog.supports(60, ExecutionMode.FUNCTION_HARNESS_BATCH));
-        assertFalse(catalog.supports(60, ExecutionMode.STANDARD_PER_CASE));
-        assertTrue(catalog.supports(71, ExecutionMode.STANDARD_PER_CASE));
+        for (int id : CATALOG_IDS) {
+            assertTrue(catalog.supports(id, ExecutionMode.STANDARD_PER_CASE), "language " + id + " should support standard mode");
+            if (id != 62 && id != 71 && id != 54) {
+                assertFalse(catalog.supports(id, ExecutionMode.FUNCTION_HARNESS_BATCH), "language " + id + " should not advertise harness");
+            }
+        }
     }
 
     @Test
