@@ -1,23 +1,18 @@
 import React, { useRef } from "react";
 import { EditorContextAPI } from "./EditorContextAPI";
 import { useContext } from "react";
+import { FILE_EXTENSIONS, languageIdFromFileName } from "./LanguageTemplates";
+import { catalogLanguageLabel, importLanguageSource } from "../languages/languageCatalog.js";
 
-function UtilBar() {
+function UtilBar({ catalogLanguages }) {
   let c = useContext(EditorContextAPI);
   const fileInputRef = useRef();
-
-  // Supported extensions and their language IDs
-  const extensionToLangId = {
-    c: 50,
-    cpp: 54,
-    java: 62,
-    py: 71,
-    js: 63,
-    ts: 74,
-    go: 60,
-    php: 68,
-    rb: 72,
-  };
+  const enabledLanguages = catalogLanguages.filter((language) => language.enabled);
+  const accept = enabledLanguages
+    .map((language) => FILE_EXTENSIONS[language.id])
+    .filter(Boolean)
+    .map((ext) => `.${ext}`)
+    .join(",");
 
   const handleImportClick = () => {
     fileInputRef.current.click();
@@ -26,18 +21,15 @@ function UtilBar() {
   const handleFileChange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    const ext = file.name.split('.').pop().toLowerCase();
-    const langId = extensionToLangId[ext];
-    if (!langId) {
+    const langId = languageIdFromFileName(file.name);
+    if (!langId || !enabledLanguages.some(({ id }) => id === langId)) {
       alert("Unsupported file type. Please select a supported code file.");
       e.target.value = "";
       return;
     }
     const reader = new FileReader();
     reader.onload = (event) => {
-      // console.log(event)
-      c.setSourceCode(event.target.result);
-      c.setLanguageId(langId);
+      importLanguageSource(c, langId, event.target.result);
     };
     reader.readAsText(file);
     e.target.value = "";
@@ -54,8 +46,11 @@ function UtilBar() {
           onChange={(e) => c.setLanguageId(Number(e.target.value))}
           className=" w-10% text-black p-2 border rounded bg-white"
         >
-          <option value={71}>Python</option>
-          <option value={54}>C++</option>
+          {catalogLanguages.map((language) => (
+            <option key={language.id} value={language.id} disabled={!language.enabled}>
+              {catalogLanguageLabel(language)}
+            </option>
+          ))}
         </select>
         <button className="bg-green-500 rounded-lg px-3 py-1" onClick={handleImportClick}> Import</button>
         <button 
@@ -70,7 +65,7 @@ function UtilBar() {
           type="file"
           ref={fileInputRef}
           style={{ display: "none" }}
-          accept=".c,.cpp,.java,.py,.js,.ts,.go,.php,.rb"
+          accept={accept}
           onChange={handleFileChange}
         />
       </div>

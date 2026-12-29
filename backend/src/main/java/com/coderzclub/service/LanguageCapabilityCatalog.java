@@ -15,36 +15,29 @@ import java.util.Map;
  * succeeds for that language on the target runtime. BATCH_STDIN_PROGRAM is reserved
  * and unsupported.
  *
- * <p>Release gating (Phase 6.5): Python (71) and C++ (54) are verified against the
- * staging Judge0 worker path. Java (62) and JavaScript (63) fail minimal hello-world
- * on the local isolate (heap reserve / wall-clock TLE) and stay disabled until a
- * production-class Judge0 probe passes — do not silently accept submissions that
- * cannot grade.
+ * <p>All 14 catalog languages were live-verified on {@code coderzclub-judge0-1}
+ * with isolate {@code --cg} retained: hello-world Accepted plus Wrong Answer
+ * verdict checks. Function-harness support stays limited to Python, C++, and Java.
  */
 @Component
 public class LanguageCapabilityCatalog {
     private final Map<Integer, LanguageCapability> byId = new LinkedHashMap<>();
 
     public LanguageCapabilityCatalog() {
-        // Verified for release on staging Judge0 (hello-world + problem-bank Phase 6).
         add(71, "Python", true, true, true);
         add(54, "C++", true, true, true);
-
-        // Advertised historically but blocked for release until live isolate is healthy.
-        add(62, "Java", false, true, false);
-        add(63, "JavaScript", false, false, false);
-
-        // Catalog placeholders — never enabled without live verification.
-        add(50, "C", false, false, false);
-        add(51, "C#", false, false, false);
-        add(74, "TypeScript", false, false, false);
-        add(60, "Go", false, false, false);
-        add(68, "PHP", false, false, false);
-        add(72, "Ruby", false, false, false);
-        add(73, "Rust", false, false, false);
-        add(78, "Kotlin", false, false, false);
-        add(81, "Scala", false, false, false);
-        add(83, "Swift", false, false, false);
+        add(62, "Java", true, true, true);
+        add(63, "JavaScript", true, false, true);
+        add(50, "C", true, false, true);
+        add(51, "C#", true, false, true);
+        add(74, "TypeScript", true, false, true);
+        add(60, "Go", true, false, true);
+        add(68, "PHP", true, false, true);
+        add(72, "Ruby", true, false, true);
+        add(73, "Rust", true, false, true);
+        add(78, "Kotlin", true, false, true);
+        add(81, "Scala", true, false, true);
+        add(83, "Swift", true, false, true);
     }
 
     private void add(int id, String name, boolean enabled, boolean harness, boolean liveVerified) {

@@ -21,10 +21,12 @@ class LanguageCatalogControllerTest {
         List<LanguageCapability> enabled = (List<LanguageCapability>) body.get("enabledLanguages");
         assertEquals(true, body.get("liveProviderVerified"));
         assertEquals(14, languages.size());
-        assertEquals(2, enabled.size());
+        assertEquals(14, enabled.size());
         assertTrue(enabled.stream().allMatch(LanguageCapability::enabled));
-        assertTrue(enabled.stream().anyMatch(item -> item.id() == 71));
-        assertTrue(enabled.stream().anyMatch(item -> item.id() == 54));
+        for (int id : new int[] {71, 54, 62, 63, 50, 51, 74, 60, 68, 72, 73, 78, 81, 83}) {
+            assertTrue(enabled.stream().anyMatch(item -> item.id() == id), "enabled catalog missing " + id);
+            assertTrue(languages.stream().anyMatch(item -> item.id() == id && item.liveProviderVerified()));
+        }
         assertFalse(languages.stream().anyMatch(item -> item.id() == 1 || item.id() == 45 || item.id() == 91));
         assertFalse(languages.stream().anyMatch(LanguageCapability::batchStdinProgram));
     }

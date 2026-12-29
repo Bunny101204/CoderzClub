@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ExecutionCompatibilityServiceTest {
     private final ExecutionCompatibilityService service = new ExecutionCompatibilityService(
@@ -32,7 +33,7 @@ class ExecutionCompatibilityServiceTest {
     @Test
     void disabledLanguagesAreRejectedEvenIfCatalogued() {
         IncompatibleExecutionException ex = assertThrows(IncompatibleExecutionException.class, () ->
-            service.validate(ExecutionMode.STANDARD_PER_CASE, 62,
+            service.validate(ExecutionMode.STANDARD_PER_CASE, 45,
                 "public class Main { public static void main(String[] a) {} }",
                 List.of(new SubmissionJob.TestCase("1", "1", null)), List.of(), "v1"));
         assertTrue(ex.getMessage().contains("not enabled"));
@@ -41,6 +42,23 @@ class ExecutionCompatibilityServiceTest {
     @Test
     void standardRemainsValid() {
         service.validate(null, 71, "print(1)", List.of(new SubmissionJob.TestCase("1", "1", null)), List.of(), "v1");
+    }
+
+    @Test
+    void everyCertifiedLanguageSupportsStandardAndRejectsBatchStdin() {
+        List<SubmissionJob.TestCase> tests = List.of(new SubmissionJob.TestCase("1", "1", null));
+        for (int id : new int[] {71, 54, 62, 63, 50, 51, 74, 60, 68, 72, 73, 78, 81, 83}) {
+            service.validate(ExecutionMode.STANDARD_PER_CASE, id, "print(1)", tests, List.of(), "v1");
+            IncompatibleExecutionException batch = assertThrows(IncompatibleExecutionException.class, () ->
+                service.validate(ExecutionMode.BATCH_STDIN_PROGRAM, id, "print(1)", tests, List.of(), "v1"));
+            assertTrue(batch.getMessage().contains("not currently supported"));
+            if (id != 71 && id != 54 && id != 62) {
+                IncompatibleExecutionException harness = assertThrows(IncompatibleExecutionException.class, () ->
+                    service.validate(ExecutionMode.FUNCTION_HARNESS_BATCH, id, "return input;", tests, List.of(),
+                        FunctionHarnessService.FORMAT_VERSION));
+                assertTrue(harness.getMessage().contains("does not support execution mode"));
+            }
+        }
     }
 
     @Test

@@ -1,4 +1,4 @@
-import { RELEASE_ENABLED_LANGUAGE_IDS } from "../Components/LanguageTemplates.js";
+import { isCatalogLanguageEnabled } from "../languages/languageCatalog.js";
 
 const DEFAULT_EDITOR_LANGUAGE = 71;
 
@@ -7,18 +7,23 @@ function editorLanguageKey(problemId, contestId) {
 }
 
 function isReleaseEnabledLanguage(languageId) {
-  return RELEASE_ENABLED_LANGUAGE_IDS.includes(Number(languageId));
+  return isCatalogLanguageEnabled(languageId);
+}
+
+export function readStoredEditorLanguageId(problemId, contestId) {
+  const key = editorLanguageKey(problemId, contestId);
+  if (!key || typeof localStorage === "undefined") return null;
+  try {
+    const parsed = Number(localStorage.getItem(key));
+    return Number.isInteger(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export function readSavedEditorLanguage(problemId, contestId) {
-  const key = editorLanguageKey(problemId, contestId);
-  if (!key || typeof localStorage === "undefined") return DEFAULT_EDITOR_LANGUAGE;
-  try {
-    const parsed = Number(localStorage.getItem(key));
-    return isReleaseEnabledLanguage(parsed) ? parsed : DEFAULT_EDITOR_LANGUAGE;
-  } catch {
-    return DEFAULT_EDITOR_LANGUAGE;
-  }
+  const stored = readStoredEditorLanguageId(problemId, contestId);
+  return isReleaseEnabledLanguage(stored) ? stored : DEFAULT_EDITOR_LANGUAGE;
 }
 
 export function saveEditorLanguage(problemId, contestId, languageId) {
